@@ -1,9 +1,6 @@
 import asyncio
 
-from app import db
-from app.checker import check_site
-
-last_checked_at = {}
+from app import checker, db
 
 
 async def tick():
@@ -11,22 +8,14 @@ async def tick():
     monitors = await db.pool.fetch("SELECT * FROM monitors WHERE status = 'ACTIVE'")
 
     for m in monitors:
+        # skip if interval not over
         if (
-            m["id"] in last_checked_at
-            and now - last_checked_at[m["id"]] < m["interval"]
+            m["id"] in checker.last_check
+            and now - checker.last_check[m["id"]]["time"] < m["interval"]
         ):
             continue
 
-        last_checked_at[m["id"]] = now
-        response = await check_site(m["url"], m["timeout"])
-
-        await db.pool.execute(
-            "INSERT INTO monitoring_results (monitor_id, status, status_code, error) VALUES ($1, $2, $3, $4)",
-            m["id"],
-            "UP" if response["up"] else "DOWN",
-            response["status_code"],
-            response["error"],
-        )
+        await checker.record_site(m, now)
 
 
 async def engine():

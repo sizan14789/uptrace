@@ -1,5 +1,7 @@
 import httpx
 
+from app import db
+
 
 async def check_site(url: str, timeout_ms: int) -> dict:
     try:
@@ -13,3 +15,29 @@ async def check_site(url: str, timeout_ms: int) -> dict:
             }
     except Exception as e:  # noqa: BLE001
         return {"up": False, "status_code": None, "error": str(e)}
+
+
+# holds time and status of every site's last check
+last_check = {}
+
+
+# reusable function for recording the status of a site
+async def record_site(m, now):
+    response = await check_site(m["url"], m["timeout"])
+
+    # mail if last status was okay, this status wasn't
+    if m["id"] in last_check and last_check[m["id"]]["status"] and not response["up"]:
+        print("Mail here")
+        print(m["id"])
+
+    # update last check
+    last_check[m["id"]] = {"time": now, "status": response["up"]}
+
+    # log to database
+    await db.pool.execute(
+        "INSERT INTO monitoring_results (monitor_id, status, status_code, error) VALUES ($1, $2, $3, $4)",
+        m["id"],
+        "UP" if response["up"] else "DOWN",
+        response["status_code"],
+        response["error"],
+    )
