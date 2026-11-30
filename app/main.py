@@ -1,10 +1,12 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app import db
+from app import config, db
 from app.routes import dev, monitor
+from app.scheduler import engine
 
 # logger configuration
 logging.basicConfig(
@@ -20,9 +22,16 @@ log = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     log.info("Starting!!!")
     await db.connect()
-    # task = asyncio.create_task(engine())
+
+    task = None
+    if config.settings.env == "prod":
+        task = asyncio.create_task(engine())
+
     yield
-    # task.cancel()
+
+    if task:
+        task.cancel()
+
     await db.close()
     log.info("Closed!!!")
 

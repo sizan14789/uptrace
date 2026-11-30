@@ -6,48 +6,60 @@ from app.models import MonitorCreate, MonitorUpdate
 router = APIRouter(prefix="/monitors", tags=["monitors"])
 
 
-# monitor list
+# all monitors list with latest status
 @router.get("/")
-async def get_monitors():
-    rows = await db.pool.fetch("SELECT * FROM monitors")
+async def monitors():
+    rows = await db.pool.fetch(
+        """SELECT m.id, m.name, m.url, m.status, r.status as last_status, r.status_code, r.checked_at
+           FROM monitors m
+           LEFT JOIN LATERAL (
+             SELECT status, status_code, checked_at
+             FROM monitoring_results
+             WHERE monitor_id = m.id
+             ORDER BY checked_at DESC
+             LIMIT 1
+           ) r ON true
+           ORDER BY m.created_at DESC"""
+    )
     return [dict(r) for r in rows]
 
 
 # single monitor info
 @router.get("/{monitor_id}")
 async def monitor_by_id(monitor_id: int):
-    row = await db.pool.fetchrow("SELECT * FROM monitors WHERE id = $1", monitor_id)
+    row = await db.pool.fetchrow(
+        """SELECT m.*, r.status AS last_status, r.status_code, r.checked_at
+           FROM monitors m
+           LEFT JOIN LATERAL (
+             SELECT status, status_code, checked_at
+             FROM monitoring_results
+             WHERE monitor_id = m.id
+             ORDER BY checked_at DESC
+             LIMIT 1
+           ) r ON true
+           WHERE m.id = $1""",
+        monitor_id,
+    )
     if row is None:
         raise HTTPException(status_code=404, detail="Monitor not found")
     return dict(row)
 
 
-# all monitor latest status
-@router.get("/status")
-async def status():
-    rows = await db.pool.fetch(
-        """SELECT DISTINCT ON (monitor_id) monitor_id, status, status_code, checked_at 
-        FROM monitoring_results 
-        ORDER BY monitor_id, checked_at DESC"""
-    )
-    return [dict(r) for r in rows]
-
-
 # single monitor history
-@router.get("/status/{monitor_id}")
-async def status_per_monitor(monitor_id: int):
+@router.get("/history/{monitor_id}")
+async def history_per_monitor(monitor_id: int):
     rows = await db.pool.fetch(
         """SELECT monitor_id, status, status_code, checked_at 
         FROM monitoring_results 
         WHERE monitor_id = $1 
-        ORDER BY checked_at DESC""",
+        ORDER BY checked_at DESC LIMIT 50""",
         monitor_id,
     )
     return [dict(r) for r in rows]
 
 
 # add monitors to the list
-@router.post("", status_code=201)
+@router.post("/", status_code=201)
 async def post_monitor(body: MonitorCreate):
     row = await db.pool.fetchrow(
         """INSERT INTO monitors (name, url, interval, timeout) 
@@ -81,3 +93,35 @@ async def status_update_monitor(monitor_id: int, body: MonitorUpdate):
     if row is None:
         raise HTTPException(status_code=404, details="Monitor not found")
     return dict(row)
+
+
+# uptime check
+@router.get("/monitors/{monitor_id}/uptime")
+async def uptime(monitor_id: int, hours: int = 24):
+    monitor = await db.pool.fetchval(
+        "SELECT id FROM monitors WHERE id = $1", monitor_id
+    )
+    if monitor is None:
+        raise HTTPException(status_code=404, detail="Monitor not found")
+
+    row = await db.pool.fetchrow(
+        """SELECT
+             COUNT(*) AS total,
+             COUNT(*) FILTER (WHERE status = 'UP') AS up
+           FROM monitoring_results
+           WHERE monitor_id = $1
+             AND checked_at > NOW() - ($2 || ' hours')::interval""",
+        monitor_id,
+        hours,
+    )
+
+    if row["total"] == 0:
+        return {"monitor_id": monitor_id, "hours": hours, "uptime": None}
+
+    return {
+        "monitor_id": monitor_id,
+        "hours": hours,
+        "uptime": round(row["up"] * 100 / row["total"], 2),
+        "total_checks": row["total"],
+        "up_checks": row["up"],
+    }
