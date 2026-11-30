@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     sender_mail_pass: str
     receiver_mail: str
 
+    auth_password: str
+
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=False)
 
 

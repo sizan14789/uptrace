@@ -1,8 +1,9 @@
+import asyncio
 import logging
 
 import httpx
 
-from app import db
+from app import db, mailer
 
 log = logging.getLogger(__name__)
 
@@ -37,10 +38,20 @@ async def record_site(m, now):
             "%s DOWN (%s)", m["name"], response["error"] or response["status_code"]
         )
 
-    # mail if last status was okay, this status wasn't
-    if m["id"] in last_check and last_check[m["id"]]["status"] and not response["up"]:
-        print("Mail here")
-        print(m["id"])
+    # alert if no prev record and down or previous check was UP, current is DOWN
+    if not response["up"] and (
+        m["id"] not in last_check or last_check[m["id"]]["status"]
+    ):
+        try:
+            # run send_mail in a different thread to avoid freezing the event loop
+            await asyncio.to_thread(
+                mailer.send_mail,
+                f"{m['name']} is DOWN",  # subject
+                f"Monitor {m['name']} ({m['url']}) is down.\nError: {response['error']}",  # body
+            )
+        except Exception:
+            # mail failure log
+            log.exception("mail failed for monitor %s", m["id"])
 
     # update last check
     last_check[m["id"]] = {"time": now, "status": response["up"]}
@@ -53,3 +64,14 @@ async def record_site(m, now):
         response["status_code"],
         response["error"],
     )
+
+
+async def startup_handler():
+    rows = await db.pool.fetch(
+        "SELECT DISTINCT ON (monitor_id) monitor_id, status FROM monitoring_results ORDER BY monitor_id, checked_at DESC"
+    )
+    for m in rows:
+        last_check[m["monitor_id"]] = {
+            "time": -1000000000,
+            "status": m["status"] == "UP",
+        }

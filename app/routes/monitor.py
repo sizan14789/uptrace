@@ -1,16 +1,19 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app import db
+from app.auth import verify_session
 from app.models import MonitorCreate, MonitorUpdate
 
-router = APIRouter(prefix="/monitors", tags=["monitors"])
+router = APIRouter(
+    prefix="/monitors", tags=["monitors"], dependencies=[Depends(verify_session)]
+)
 
 
 # all monitors list with latest status
 @router.get("/")
 async def monitors():
     rows = await db.pool.fetch(
-        """SELECT m.id, m.name, m.url, m.status, r.status as last_status, r.status_code, r.checked_at
+        """SELECT m.id, m.name, m.url, m.status, m.interval, m.timeout, r.status as last_status, r.status_code, r.checked_at
            FROM monitors m
            LEFT JOIN LATERAL (
              SELECT status, status_code, checked_at
@@ -46,14 +49,14 @@ async def monitor_by_id(monitor_id: int):
 
 
 # single monitor history
-@router.get("/history/{monitor_id}")
-async def history_per_monitor(monitor_id: int):
+@router.get("/{id}/history")
+async def history_per_monitor(id: int):
     rows = await db.pool.fetch(
         """SELECT monitor_id, status, status_code, checked_at 
         FROM monitoring_results 
         WHERE monitor_id = $1 
         ORDER BY checked_at DESC LIMIT 50""",
-        monitor_id,
+        id,
     )
     return [dict(r) for r in rows]
 
@@ -96,8 +99,8 @@ async def status_update_monitor(monitor_id: int, body: MonitorUpdate):
 
 
 # uptime check
-@router.get("/monitors/{monitor_id}/uptime")
-async def uptime(monitor_id: int, hours: int = 24):
+@router.get("/{monitor_id}/uptime")
+async def uptime_percentage(monitor_id: int, hours: int = 24):
     monitor = await db.pool.fetchval(
         "SELECT id FROM monitors WHERE id = $1", monitor_id
     )
@@ -112,7 +115,7 @@ async def uptime(monitor_id: int, hours: int = 24):
            WHERE monitor_id = $1
              AND checked_at > NOW() - ($2 || ' hours')::interval""",
         monitor_id,
-        hours,
+        str(hours),
     )
 
     if row["total"] == 0:

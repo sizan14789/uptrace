@@ -12,3 +12,7 @@ class MonitorCreate(BaseModel):
 
 class MonitorUpdate(BaseModel):
     status: Literal["ACTIVE", "PAUSED"]
+
+
+class LoginCredentials(BaseModel):
+    password: str

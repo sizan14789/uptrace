@@ -1,25 +1,16 @@
 import asyncio
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends
 
-from app import db
+from app import db, mailer
+from app.auth import verify_session
 from app.checker import check_site, record_site
 
 log = logging.getLogger(__name__)
 
 
-router = APIRouter(prefix="", tags=["dev"])
-
-
-@router.get("/health", status_code=200)
-async def health():
-    try:
-        await db.pool.fetchval("SELECT 1")
-        return {"status": "ok", "db": "ok"}
-    except Exception:
-        log.exception("health check failed")
-        raise HTTPException(status_code=503, details="database unreachable")
+router = APIRouter(prefix="", tags=["dev"], dependencies=[Depends(verify_session)])
 
 
 # for checking every site manually, no saving
@@ -46,3 +37,15 @@ async def record_without_interval():
         await record_site(m, now)
 
     return {"checked": len(monitors)}
+
+
+@router.get("/mail")
+async def demo_mail():
+    try:
+        await asyncio.to_thread(
+            mailer.send_mail,
+            "Demo Message",  # subject
+            "For demo purposes",  # body
+        )
+    except Exception:
+        log.exception("mail failed for demo use")

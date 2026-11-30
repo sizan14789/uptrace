@@ -2,10 +2,10 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from app import config, db
-from app.routes import dev, monitor
+from app.routes import auth, dev, monitor
 from app.scheduler import engine
 
 # logger configuration
@@ -38,5 +38,17 @@ async def lifespan(app: FastAPI):
 
 # the server object
 app = FastAPI(lifespan=lifespan)
+
+app.include_router(auth.router)
 app.include_router(monitor.router)
 app.include_router(dev.router)
+
+
+@app.get("/health", status_code=200)
+async def health():
+    try:
+        await db.pool.fetchval("SELECT 1")
+        return {"status": "ok", "db": "ok"}
+    except Exception:
+        log.exception("health check failed")
+        raise HTTPException(status_code=503, details="database unreachable")
