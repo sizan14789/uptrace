@@ -31,5 +31,8 @@ async def tick():
 
 async def engine():
     while True:
-        await tick()
+        try:
+            await tick()
+        except Exception as e:
+            print(f"tick failed: {e}")
         await asyncio.sleep(60)
