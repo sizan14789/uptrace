@@ -1,6 +1,9 @@
 import asyncio
+import logging
 
 from app import checker, db
+
+log = logging.getLogger(__name__)
 
 
 async def tick():
@@ -22,6 +25,6 @@ async def engine():
     while True:
         try:
             await tick()
-        except Exception as e:
-            print(f"tick failed: {e}")
+        except Exception:
+            log.exception("tick failed")
         await asyncio.sleep(60)
