@@ -1,194 +1,74 @@
-# Uptrace
+# Uptrace — API
 
-A backend uptime monitoring system built with **Python, FastAPI, PostgreSQL, and HTTPX**. It periodically checks registered websites, determines whether they are UP or DOWN, and stores monitoring results for historical tracking.
+Backend for a personal uptime monitoring service. Periodically checks registered URLs, records every result, and exposes a REST API for managing monitors and viewing history. Built with FastAPI, asyncpg, and PostgreSQL (Neon).
+
+---
 
 ## Features
 
-- **Website Monitoring** — Checks the availability of registered websites through HTTP requests.
-- **Configurable Intervals** — Each monitor has its own checking interval.
-- **Timeout Handling** — Uses configurable request timeouts to prevent checks from waiting indefinitely.
-- **Status Tracking** — Classifies websites as UP or DOWN based on their HTTP response status.
-- **Error Handling** — Captures connection errors, timeouts, and other request exceptions.
-- **Result Persistence** — Stores monitoring results, including status codes and errors, in PostgreSQL.
-- **Monitoring History** — Retrieves historical monitoring results for individual websites.
-- **REST API** — Provides endpoints to access monitor information and monitoring statuses.
-- **Manual Checking** — Allows checking all active websites manually without saving the results.
+- **Monitor management** — create, delete, pause/resume monitors via REST
+- **Automatic checks** — background scheduler checks each monitor on its own interval
+- **Persistent history** — every check stored in PostgreSQL with status, status code, and error
+- **Email alerts** — sends a mail when a monitor transitions from UP to DOWN
+- **Session auth** — single-password login with a 7-day session cookie
+- **Health endpoint** — verifies database connectivity for deployment health checks
+
+---
 
 ## Tech Stack
 
-| Technology | Purpose |
+| Component | Technology |
 |---|---|
-| Python | Core programming language |
-| FastAPI | REST API framework |
-| PostgreSQL | Database |
-| asyncpg | Asynchronous PostgreSQL connection pool |
-| HTTPX | Asynchronous HTTP requests |
-| Pydantic Settings | Environment-based configuration |
-| asyncio | Asynchronous scheduling and task management |
+| Runtime | Python 3.12+ |
+| Framework | FastAPI |
+| Database | PostgreSQL (Neon) |
+| DB driver | asyncpg |
+| HTTP client | httpx |
+| Scheduler | asyncio background task |
+| Validation | Pydantic v2 |
+| Email | smtplib (Gmail SMTP) |
+| Server | uvicorn |
+
+---
 
 ## Project Structure
 
 ```text
-uptime-monitor/
-│
-├── app/
-│   ├── __init__.py
-│   ├── app.py
-│   ├── checker.py
-│   ├── config.py
-│   ├── db.py
-│   └── scheduler.py
-│
-├── .env
-├── .gitignore
-└── requirements.txt
+app/
+├── main.py          # app setup, lifespan, middleware, router includes
+├── config.py        # pydantic-settings — reads .env
+├── db.py            # asyncpg connection pool
+├── auth.py          # verify_session dependency
+├── checker.py       # check_site, record_site, last_check state
+├── scheduler.py     # engine loop (tick every 60s)
+├── mailer.py        # send_mail via Gmail SMTP
+├── models.py        # Pydantic request models
+└── routes/
+    ├── auth.py      # /auth/login
+    ├── monitor.py   # /monitors/*
+    ├── dev.py       # /health, /check, /record, /demo-mail
+    └── ...
 ```
 
-## How It Works
+---
 
-The application consists of four main components.
+## Local Setup
 
-### 1. Database Connection (`db.py`)
-
-Uses `asyncpg` to establish an asynchronous connection pool with PostgreSQL.
-
-- Creates a connection pool when the application starts.
-- Allows API endpoints and the scheduler to execute database queries.
-- Closes the connection pool when the application shuts down.
-
-The connection pool is configured with a maximum of 10 connections.
-
-### 2. Website Checker (`checker.py`)
-
-Responsible for checking whether a website is accessible.
-
-It uses `httpx.AsyncClient` to send HTTP GET requests to the target URL.
-
-For each request, it:
-
-1. Sends an HTTP GET request with the configured timeout.
-2. Retrieves the HTTP response status code.
-3. Classifies the website as:
-   - **UP** — HTTP status code is below 400.
-   - **DOWN** — HTTP status code is 400 or above.
-4. Captures request exceptions and returns the error information.
-
-The checker returns a dictionary containing:
-
-- `up` — Whether the website is considered available.
-- `status_code` — HTTP response status code, if available.
-- `error` — Error message, if an exception occurs.
-
-The HTTP client is automatically closed after each check.
-
-### 3. Monitoring Scheduler (`scheduler.py`)
-
-Responsible for automatically checking active websites at their configured intervals.
-
-The scheduler consists of two asynchronous functions:
-
-**`tick()`**
-
-- Retrieves all monitors with ACTIVE status.
-- Checks whether each monitor is due for another check.
-- Skips monitors that have not reached their configured interval.
-- Calls the website checker for monitors that are due.
-- Saves each result in the `monitoring_results` table.
-
-A dictionary named `last_checked_at` tracks the last check time of each monitor in memory.
-
-**`engine()`**
-
-Runs the monitoring cycle continuously:
-
-1. Executes `tick()`.
-2. Waits 60 seconds.
-3. Repeats the process.
-
-Each monitor's individual interval determines when it is actually checked, rather than checking every website on every scheduler cycle.
-
-### 4. REST API (`app.py`)
-
-FastAPI provides endpoints to retrieve monitoring information and perform manual checks.
-
-The database connection is managed through FastAPI's lifespan context manager.
-
-## API Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/health` | Checks whether the API is running. |
-| GET | `/monitors` | Retrieves all registered monitors. |
-| GET | `/monitors/{monitor_id}` | Retrieves information about a specific monitor. |
-| GET | `/status` | Retrieves the latest monitoring result for each monitor. |
-| GET | `/status/{monitor_id}` | Retrieves the monitoring history of a specific monitor. |
-| GET | `/check` | Manually checks all active monitors without saving results. |
-
-### Endpoint Details
-
-**GET `/health`**
-
-Returns the application health status.
-
-**GET `/monitors`**
-
-Returns all registered monitors from the database.
-
-**GET `/monitors/{monitor_id}`**
-
-Returns information about a specific monitor. Returns HTTP 404 if the monitor does not exist.
-
-**GET `/status`**
-
-Uses PostgreSQL's `DISTINCT ON` to retrieve the latest monitoring result for each monitor, ordered by check time.
-
-**GET `/status/{monitor_id}`**
-
-Returns the historical monitoring results of a specific monitor, ordered from newest to oldest.
-
-**GET `/check`**
-
-Performs an immediate check of all active monitors and returns their current availability without inserting anything into the monitoring results table.
-
-## Configuration
-
-The application uses Pydantic Settings to load environment variables from a `.env` file.
-
-Create a `.env` file in the project root:
-
-```env
-DATABASE_URL=postgresql://username:password@localhost:5432/uptime_monitor
-```
-
-Replace the credentials and database name with your PostgreSQL configuration.
-
-## Installation and Setup
-
-### 1. Clone the repository
+### 1. Clone and enter
 
 ```bash
-git clone <repository-url>
-cd uptime-monitor
+git clone <repo-url>
+cd uptrace-api
 ```
 
-### 2. Create a virtual environment
+### 2. Virtual environment
 
 ```bash
-python -m venv .venv
-```
-
-Activate it:
-
-**Windows:**
-
-```bash
-.venv\Scripts\activate
-```
-
-**Linux / macOS:**
-
-```bash
-source .venv/bin/activate
+python -m venv env
+# Windows
+env\Scripts\activate
+# macOS/Linux
+source env/bin/activate
 ```
 
 ### 3. Install dependencies
@@ -197,35 +77,181 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 4. Configure environment variables
+### 4. Environment variables
 
-Create the `.env` file and provide your PostgreSQL connection URL.
+Copy `.env.example` to `.env` and fill in:
 
-### 5. Start the application
+```env
+# Database
+DATABASE_URL=postgresql://user:pass@host/db?sslmode=require
+
+# Environment
+ENV=dev
+
+# Auth
+AUTH_PASSWORD=your_password_here
+
+# Frontend (for CORS)
+FRONTEND_URL=http://localhost:3000
+
+# Email (Gmail)
+SENDER_MAIL=you@gmail.com
+SENDER_MAIL_PASS=your_16_char_app_password
+RECEIVER_MAIL=you@gmail.com
+```
+
+**Gmail app password:** regular passwords don't work. Enable 2-Step Verification on your Google account, then generate an app password at `myaccount.google.com/apppasswords`. Paste the 16-character code without spaces.
+
+### 5. Database setup
+
+Run the SQL in `schema.sql` (or paste into Neon's SQL editor):
+
+```sql
+CREATE TABLE IF NOT EXISTS monitors (
+  id         SERIAL PRIMARY KEY,
+  name       TEXT NOT NULL,
+  url        TEXT NOT NULL,
+  interval   INTEGER NOT NULL DEFAULT 60,
+  timeout    INTEGER NOT NULL DEFAULT 10000,
+  status     TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'PAUSED')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS monitoring_results (
+  id            BIGSERIAL PRIMARY KEY,
+  monitor_id    INTEGER NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+  status        TEXT NOT NULL CHECK (status IN ('UP', 'DOWN')),
+  status_code   INTEGER,
+  error         TEXT,
+  checked_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id          TEXT PRIMARY KEY,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_results_monitor_checked
+  ON monitoring_results (monitor_id, checked_at DESC);
+```
+
+### 6. Run
 
 ```bash
-uvicorn app.app:app --reload
+uvicorn app.main:app --reload
 ```
 
-The API will be available at:
+API at `http://localhost:8000`. Interactive docs at `http://localhost:8000/docs`.
 
-```text
-http://127.0.0.1:8000
+**Note:** the scheduler (`engine()`) only starts when `ENV=prod`. In dev, use `GET /record` to trigger checks manually.
+
+---
+
+## API Reference
+
+All routes except `/auth/login` and `/health` require a valid session cookie.
+
+### Auth
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/auth/login` | Body: `{"password": "..."}`. Sets session cookie. |
+| POST | `/auth/logout` | Clears session (if implemented). |
+| GET | `/auth/me` | Returns auth status (if implemented). |
+
+### Monitors
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/monitors` | List all with latest check status |
+| POST | `/monitors` | Create a monitor |
+| GET | `/monitors/{id}` | Single monitor + latest check |
+| DELETE | `/monitors/{id}` | Delete a monitor (cascades results) |
+| PATCH | `/monitors/{id}` | Update `status` (ACTIVE/PAUSED) |
+| GET | `/monitors/history/{id}` | Check history (with `limit`/`offset`) |
+
+### Dev / utility
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | DB connectivity check (public) |
+| GET | `/check` | Check all active, no DB write |
+| GET | `/record` | Check all active, write to DB, may send mail |
+| GET | `/demo-mail` | Send a test mail |
+
+### Create body
+
+```json
+{
+  "name": "Google",
+  "url": "https://google.com",
+  "interval": 60,
+  "timeout": 10000
+}
 ```
 
-### 6. Explore the API
+`interval` in seconds, `timeout` in milliseconds.
 
-FastAPI provides interactive API documentation through Swagger UI:
+---
 
-```text
-http://127.0.0.1:8000/docs
-```
+## Scheduler Behavior
 
-## Current Implementation Notes
+- Runs every 60 seconds when `ENV=prod`
+- Each monitor has its own `interval` — checked only when due
+- Paused monitors (`status='PAUSED'`) are skipped
+- Alert email fires on **UP → DOWN transition only** — no repeat alerts for consecutive DOWNs
+- No recovery email (intentional)
+- On startup, `last_check` is seeded from the DB so a restart doesn't trigger false alerts
 
-- The automatic scheduler is implemented but currently disabled in the FastAPI lifespan function.
-- Monitoring intervals and last-check timestamps are maintained in memory by the scheduler.
-- The scheduler currently processes monitors sequentially.
-- The manual checking endpoint does not persist results.
-- Monitor registration and management endpoints are not implemented yet.
+---
 
+## Authentication
+
+Single-password auth. No signup, no usernames.
+
+1. Client POSTs `{"password": "..."}` to `/auth/login`
+2. Backend compares against `AUTH_PASSWORD`
+3. On match: creates a row in `sessions`, sets an `HttpOnly`, `Secure`, `SameSite=Lax` cookie valid for 7 days
+4. Every protected route runs the `verify_session` dependency — checks the cookie against `sessions`, validates `expires_at`
+
+Cookies are `HttpOnly` — JS cannot read them. The frontend must send requests with credentials included.
+
+---
+
+## Deployment (Render)
+
+1. **Push to GitHub**
+2. **Create Web Service** on Render:
+   - Runtime: Python 3
+   - Build: `pip install -r requirements.txt`
+   - Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+   - Health check path: `/health`
+3. **Set environment variables** in Render dashboard — all of the `.env` vars, plus `ENV=prod`
+4. **Set `FRONTEND_URL`** to the deployed frontend origin for CORS
+
+**Notes:**
+- Render free tier sleeps after 15 min of inactivity — scheduler stops while asleep. Use a paid tier for always-on monitoring.
+- `--host 0.0.0.0` is required; uvicorn defaults to `127.0.0.1` which Render can't reach.
+- `Secure=True` cookie requires HTTPS — Render provides it automatically.
+
+---
+
+## Environment Variables Reference
+
+| Name | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Yes | PostgreSQL connection string (Neon) |
+| `ENV` | Yes | `DEV` or `PROD` — controls scheduler and cookie security |
+| `AUTH_PASSWORD` | Yes | Login password |
+| `FRONTEND_URL` | Yes | Allowed CORS origin |
+| `SENDER_MAIL` | Yes | Gmail sender address |
+| `SENDER_MAIL_PASS` | Yes | Gmail app password (16 chars, no spaces) |
+| `RECEIVER_MAIL` | Yes | Alert recipient |
+
+---
+
+## License
+
+Personal project.
