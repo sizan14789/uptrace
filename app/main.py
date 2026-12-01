@@ -3,8 +3,9 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
-from app import config, db
+from app import config, db, checker
 from app.routes import auth, dev, monitor
 from app.scheduler import engine
 
@@ -27,6 +28,8 @@ async def lifespan(app: FastAPI):
     if config.settings.env == "prod":
         task = asyncio.create_task(engine())
 
+    checker.startup_handler()
+
     yield
 
     if task:
@@ -38,6 +41,17 @@ async def lifespan(app: FastAPI):
 
 # the server object
 app = FastAPI(lifespan=lifespan)
+
+
+# CORS: lets the browser frontend (different origin) call this API.
+# Required because the frontend runs on its own port/origin in dev and prod.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[config.settings.frontend_url],
+    allow_credentials=True,  # allow cookies
+    allow_methods=["*"],  # Any HTTP method (GET, POST, PATCH, DELETE, ...).
+    allow_headers=["*"],
+)
 
 app.include_router(auth.router)
 app.include_router(monitor.router)
@@ -51,4 +65,4 @@ async def health():
         return {"status": "ok", "db": "ok"}
     except Exception:
         log.exception("health check failed")
-        raise HTTPException(status_code=503, details="database unreachable")
+        raise HTTPException(status_code=503, detail="database unreachable")

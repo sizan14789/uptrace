@@ -1,7 +1,8 @@
+from os import stat
 import asyncio
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from app import db, mailer
 from app.auth import verify_session
@@ -47,5 +48,7 @@ async def demo_mail():
             "Demo Message",  # subject
             "For demo purposes",  # body
         )
+        return { "mail_sending": "done" }
     except Exception:
         log.exception("mail failed for demo use")
+        raise HTTPException(status_code=500, detail="Mail seding failed")

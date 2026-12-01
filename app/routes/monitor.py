@@ -52,7 +52,7 @@ async def monitor_by_id(monitor_id: int):
 @router.get("/{id}/history")
 async def history_per_monitor(id: int):
     rows = await db.pool.fetch(
-        """SELECT monitor_id, status, status_code, checked_at 
+        """SELECT monitor_id, status, status_code, error, checked_at 
         FROM monitoring_results 
         WHERE monitor_id = $1 
         ORDER BY checked_at DESC LIMIT 50""",
@@ -82,7 +82,7 @@ async def delete_monitor(monitor_id: int):
         "DELETE FROM monitors WHERE id = $1 RETURNING id", monitor_id
     )
     if row is None:
-        raise HTTPException(status_code=404, details="Monitor not found")
+        raise HTTPException(status_code=404, detail="Monitor not found")
 
 
 # pause/resume a monitor
@@ -94,7 +94,7 @@ async def status_update_monitor(monitor_id: int, body: MonitorUpdate):
         monitor_id,
     )
     if row is None:
-        raise HTTPException(status_code=404, details="Monitor not found")
+        raise HTTPException(status_code=404, detail="Monitor not found")
     return dict(row)
 
 

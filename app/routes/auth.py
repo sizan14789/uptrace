@@ -1,12 +1,18 @@
 import secrets
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app import db
+from app.auth import verify_session
 from app.config import settings
 from app.models import LoginCredentials
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get("/me", dependencies=[Depends(verify_session)])
+async def me():
+    return {"authenticated": True}
 
 
 @router.post("/login")
