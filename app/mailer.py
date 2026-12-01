@@ -8,7 +8,7 @@ def send_mail(subject: str, body: str):
     # build the email message
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = settings.sender_mail
+    msg["From"] = "Uptrace"
     msg["To"] = settings.receiver_mail
     msg.set_content(body)
 

@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import config, db, checker
+from app import checker, config, db
 from app.routes import auth, dev, monitor
 from app.scheduler import engine
 
@@ -25,7 +25,7 @@ async def lifespan(app: FastAPI):
     await db.connect()
 
     task = None
-    if config.settings.env == "prod":
+    if config.settings.env == "PROD":
         task = asyncio.create_task(engine())
 
     checker.startup_handler()
@@ -44,7 +44,7 @@ app = FastAPI(lifespan=lifespan)
 
 
 # CORS: lets the browser frontend (different origin) call this API.
-# Required because the frontend runs on its own port/origin in dev and prod.
+# Required because the frontend runs on its own port/origin in dev and PROD.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[config.settings.frontend_url],

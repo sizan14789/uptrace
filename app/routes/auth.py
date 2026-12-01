@@ -30,7 +30,7 @@ async def login(body: LoginCredentials, response: Response):
         key="session",
         value=token,
         httponly=True,
-        secure=settings.env == "prod",
+        secure=settings.env == "PROD",
         samesite="lax",
         max_age=7 * 24 * 60 * 60,
     )
